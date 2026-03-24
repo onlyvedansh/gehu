@@ -1,0 +1,191 @@
+{% extends 'predictor/base.html' %}
+{% block title %}Prediction #{{ prediction.id }}{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;">
+  <div>
+    <h1 class="page-title">Prediction Report</h1>
+    <p class="page-subtitle">{{ prediction.model.name }} · {{ prediction.prediction_days }}-day forecast · {{ prediction.created_at|date:"M d, Y H:i" }}</p>
+  </div>
+  <a href="{% url 'predict' %}" class="btn btn-secondary">← New Prediction</a>
+</div>
+
+<!-- METRICS -->
+<div class="metrics-row" style="margin-bottom:24px;">
+  <div class="metric-cell">
+    <div class="metric-val" id="m-last">—</div>
+    <div class="metric-label">Last Historical</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val" id="m-end">—</div>
+    <div class="metric-label">Day +{{ prediction.prediction_days }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val" id="m-pct" style="color:var(--text)">—</div>
+    <div class="metric-label">Total Change %</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val" id="m-min">—</div>
+    <div class="metric-label">Forecast Min</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val" id="m-max">—</div>
+    <div class="metric-label">Forecast Max</div>
+  </div>
+</div>
+
+<!-- CHART -->
+<div class="card" style="margin-bottom:24px;">
+  <div class="card-header">
+    <span class="card-title">Forecast Chart</span>
+    <div style="display:flex;gap:16px;align-items:center;font-size:11px;color:var(--text-3);">
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="display:inline-block;width:20px;height:2px;background:#1a1a18;"></span> Historical
+      </span>
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="display:inline-block;width:20px;height:2px;border-top:2px dashed #9b9b97;"></span> Predicted
+      </span>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="chart-wrap" style="height:350px;">
+      <canvas id="detail-chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- TABLE -->
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">Predicted Values Table</span>
+    <button onclick="downloadCSV()" class="btn btn-secondary btn-sm">↓ Export CSV</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Date</th>
+          <th>Predicted Value</th>
+          <th>Change from Last Historical</th>
+          <th>% Change</th>
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const historical = {{ prediction.historical_values|safe }};
+const histDates  = {{ prediction.dates|safe }};
+const future     = {{ prediction.predicted_values|safe }};
+const futureDates = {{ prediction.future_dates|safe }};
+
+// Summary metrics
+const lastHist = historical[historical.length - 1];
+const lastPred = future[future.length - 1];
+const chgPct   = ((lastPred - lastHist) / lastHist) * 100;
+document.getElementById('m-last').textContent = lastHist.toFixed(2);
+document.getElementById('m-end').textContent  = lastPred.toFixed(2);
+document.getElementById('m-pct').textContent  = (chgPct >= 0 ? '+' : '') + chgPct.toFixed(2) + '%';
+document.getElementById('m-pct').style.color  = chgPct >= 0 ? 'var(--success)' : 'var(--error)';
+document.getElementById('m-min').textContent  = Math.min(...future).toFixed(2);
+document.getElementById('m-max').textContent  = Math.max(...future).toFixed(2);
+
+// Chart
+const bridgeDate = histDates[histDates.length - 1];
+const bridgeVal  = historical[historical.length - 1];
+
+new Chart(document.getElementById('detail-chart').getContext('2d'), {
+  type: 'line',
+  data: {
+    datasets: [
+      {
+        label: 'Historical',
+        data: historical.map((v, i) => ({ x: histDates[i], y: v })),
+        borderColor: '#1a1a18',
+        backgroundColor: 'rgba(26,26,24,0.03)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.3,
+        parsing: false,
+      },
+      {
+        label: 'Predicted',
+        data: [{ x: bridgeDate, y: bridgeVal }, ...future.map((v, i) => ({ x: futureDates[i], y: v }))],
+        borderColor: '#9b9b97',
+        borderWidth: 2,
+        borderDash: [5, 4],
+        pointRadius: 2,
+        pointBackgroundColor: '#9b9b97',
+        fill: false,
+        tension: 0.3,
+        parsing: false,
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: {
+        type: 'category',
+        grid: { color: 'rgba(0,0,0,0.04)' },
+        ticks: { font: { family: 'DM Mono', size: 10 }, color: '#9b9b97', maxTicksLimit: 14, maxRotation: 0 }
+      },
+      y: {
+        grid: { color: 'rgba(0,0,0,0.04)' },
+        ticks: { font: { family: 'DM Mono', size: 10 }, color: '#9b9b97' }
+      }
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#fff',
+        borderColor: '#e2e2e0',
+        borderWidth: 1,
+        titleColor: '#1a1a18',
+        bodyColor: '#6b6b68',
+        titleFont: { family: 'DM Sans', size: 12 },
+        bodyFont: { family: 'DM Mono', size: 12 },
+        padding: 10,
+        callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(4)}` }
+      }
+    }
+  }
+});
+
+// Table
+const tbody = document.getElementById('table-body');
+future.forEach((val, i) => {
+  const chg = val - lastHist;
+  const pct = (chg / lastHist) * 100;
+  const color = chg >= 0 ? 'var(--success)' : 'var(--error)';
+  tbody.insertAdjacentHTML('beforeend', `
+    <tr>
+      <td style="color:var(--text-3)">${i + 1}</td>
+      <td>${futureDates[i]}</td>
+      <td>${val.toFixed(4)}</td>
+      <td style="color:${color}">${chg >= 0 ? '+' : ''}${chg.toFixed(4)}</td>
+      <td style="color:${color}">${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%</td>
+    </tr>
+  `);
+});
+
+function downloadCSV() {
+  let csv = 'Date,Predicted Value,Change,% Change\n';
+  future.forEach((val, i) => {
+    const chg = val - lastHist;
+    const pct = (chg / lastHist) * 100;
+    csv += `${futureDates[i]},${val.toFixed(4)},${chg.toFixed(4)},${pct.toFixed(2)}\n`;
+  });
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download = `prediction_${{{ prediction.id }}}_forecast.csv`;
+  a.click();
+}
+</script>
+{% endblock %}

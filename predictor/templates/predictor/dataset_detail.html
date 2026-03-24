@@ -1,0 +1,42 @@
+{% extends 'predictor/base.html' %}
+{% block title %}{{ dataset.name }}{% endblock %}
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;">
+  <div>
+    <h1 class="page-title">{{ dataset.name }}</h1>
+    <p class="page-subtitle">{{ dataset.rows }} rows · Uploaded {{ dataset.uploaded_at|date:"M d, Y" }}</p>
+  </div>
+  <a href="{% url 'train' %}" class="btn btn-primary">Train Model →</a>
+</div>
+
+<div class="metrics-row" style="margin-bottom:24px;">
+  <div class="metric-cell">
+    <div class="metric-val">{{ dataset.rows }}</div>
+    <div class="metric-label">Total Rows</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val">{{ columns|length }}</div>
+    <div class="metric-label">Columns</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-val">{{ dataset.models.count }}</div>
+    <div class="metric-label">Models Trained</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+  <div class="card-header"><span class="card-title">Data Preview (first 10 rows)</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>{% for col in columns %}<th>{{ col }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for row in preview %}
+        <tr>{% for col in columns %}<td>{{ row|dictsort:col }}{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

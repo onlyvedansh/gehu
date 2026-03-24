@@ -1,0 +1,294 @@
+{% extends 'predictor/base.html' %}
+{% block title %}Train Model{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Train Model</h1>
+  <p class="page-subtitle">Configure and train an LSTM model on your dataset</p>
+</div>
+
+{% if not datasets %}
+<div class="card">
+  <div class="empty">
+    <div class="empty-icon">📁</div>
+    <div class="empty-title">No datasets available</div>
+    <div class="empty-sub">Upload a CSV dataset first before training</div>
+    <a href="{% url 'upload' %}" class="btn btn-primary" style="margin-top:16px;">Upload Dataset</a>
+  </div>
+</div>
+{% else %}
+
+<div class="grid-2">
+  <!-- CONFIG FORM -->
+  <div>
+    <div class="card">
+      <div class="card-header"><span class="card-title">Model Configuration</span></div>
+      <div class="card-body">
+        <div id="alert-area"></div>
+
+        <div class="form-group">
+          <label class="form-label">Dataset</label>
+          <select class="form-select" id="dataset-select">
+            <option value="">Select a dataset...</option>
+            {% for d in datasets %}
+            <option value="{{ d.id }}" data-cols="{{ d.columns }}">{{ d.name }} ({{ d.rows }} rows)</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="grid-2" id="col-selects" style="display:none;">
+          <div class="form-group">
+            <label class="form-label">Date Column</label>
+            <select class="form-select" id="date-col"><option>Select...</option></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Target Column</label>
+            <select class="form-select" id="target-col"><option>Select...</option></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Model Name</label>
+          <input type="text" id="model-name" class="form-input" placeholder="LSTM_AAPL_v1">
+        </div>
+
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:20px;">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-2);margin-bottom:16px;">Hyperparameters</div>
+
+          <div class="form-group">
+            <label class="form-label">Sequence Length (lookback window)</label>
+            <div class="range-group">
+              <input type="range" id="seq-len" min="20" max="120" value="60" step="10">
+              <span class="range-val" id="seq-len-val">60</span>
+            </div>
+            <div class="form-hint">Days of history used to predict the next value</div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">LSTM Units</label>
+            <div class="range-group">
+              <input type="range" id="lstm-units" min="25" max="200" value="50" step="25">
+              <span class="range-val" id="lstm-units-val">50</span>
+            </div>
+            <div class="form-hint">Number of neurons in each LSTM layer</div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Epochs</label>
+            <div class="range-group">
+              <input type="range" id="epochs" min="5" max="100" value="20" step="5">
+              <span class="range-val" id="epochs-val">20</span>
+            </div>
+            <div class="form-hint">Training iterations (early stopping applies)</div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Batch Size</label>
+            <select class="form-select" id="batch-size">
+              <option value="16">16</option>
+              <option value="32" selected>32</option>
+              <option value="64">64</option>
+              <option value="128">128</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" id="train-btn" style="width:100%">Start Training</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATUS PANEL -->
+  <div>
+    <div class="card" id="status-card" style="display:none;margin-bottom:16px;">
+      <div class="card-header">
+        <span class="card-title">Training Status</span>
+        <span class="badge" id="status-badge">—</span>
+      </div>
+      <div class="card-body">
+        <div id="training-progress" style="display:none;">
+          <div style="font-size:13px;color:var(--text-2);margin-bottom:8px;">Training in progress...</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:100%"></div></div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:6px;">Using early stopping — may finish before max epochs</div>
+        </div>
+
+        <div id="training-complete" style="display:none;">
+          <div class="metrics-row" style="margin-bottom:16px;">
+            <div class="metric-cell">
+              <div class="metric-val" id="m-rmse">—</div>
+              <div class="metric-label">RMSE</div>
+            </div>
+            <div class="metric-cell">
+              <div class="metric-val" id="m-mae">—</div>
+              <div class="metric-label">MAE</div>
+            </div>
+            <div class="metric-cell">
+              <div class="metric-val" id="m-mape">—</div>
+              <div class="metric-label">MAPE %</div>
+            </div>
+          </div>
+          <div class="metrics-row">
+            <div class="metric-cell">
+              <div class="metric-val" id="m-train-loss">—</div>
+              <div class="metric-label">Train Loss</div>
+            </div>
+            <div class="metric-cell">
+              <div class="metric-val" id="m-val-loss">—</div>
+              <div class="metric-label">Val Loss</div>
+            </div>
+          </div>
+          <div style="margin-top:16px;">
+            <a id="predict-link" href="{% url 'predict' %}" class="btn btn-primary" style="width:100%">→ Run Prediction</a>
+          </div>
+        </div>
+
+        <div id="training-failed" style="display:none;">
+          <div class="alert alert-error" id="error-msg">Training failed.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ARCH DIAGRAM -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">Model Architecture</span></div>
+      <div class="card-body">
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
+          {% for layer in "Input Layer,LSTM Layer 1 + Dropout,LSTM Layer 2 + Dropout,Dense (25),Output (1)"|split:"," %}
+          <div style="width:100%;background:{% if forloop.first or forloop.last %}var(--text){% else %}var(--surface-2){% endif %};border:1px solid var(--border);border-radius:6px;padding:10px 16px;text-align:center;font-size:12px;font-weight:500;color:{% if forloop.first or forloop.last %}white{% else %}var(--text-2){% endif %};">
+            {{ layer }}
+          </div>
+          {% if not forloop.last %}
+          <div style="color:var(--text-3);font-size:14px;">↓</div>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Range sliders
+['seq-len','lstm-units','epochs'].forEach(id => {
+  const el = document.getElementById(id);
+  const val = document.getElementById(id + '-val');
+  if (el) el.addEventListener('input', () => val.textContent = el.value);
+});
+
+// Dataset column population
+const datasetSelect = document.getElementById('dataset-select');
+if (datasetSelect) {
+  datasetSelect.addEventListener('change', () => {
+    const opt = datasetSelect.selectedOptions[0];
+    const cols = JSON.parse(opt.dataset.cols || '[]');
+    const colSelects = document.getElementById('col-selects');
+    const dateCol = document.getElementById('date-col');
+    const targetCol = document.getElementById('target-col');
+
+    if (cols.length) {
+      colSelects.style.display = 'grid';
+      [dateCol, targetCol].forEach(sel => {
+        sel.innerHTML = '<option value="">Select...</option>';
+        cols.forEach(c => {
+          const o = document.createElement('option');
+          o.value = c; o.textContent = c;
+          // Auto-select likely columns
+          if (sel === dateCol && /date|time|day/i.test(c)) o.selected = true;
+          if (sel === targetCol && /close|price|value|adj/i.test(c)) o.selected = true;
+          sel.appendChild(o);
+        });
+      });
+    }
+  });
+}
+
+// Train button
+const trainBtn = document.getElementById('train-btn');
+if (trainBtn) {
+  trainBtn.addEventListener('click', async () => {
+    const datasetId = document.getElementById('dataset-select').value;
+    const dateCol = document.getElementById('date-col').value;
+    const targetCol = document.getElementById('target-col').value;
+    const alertArea = document.getElementById('alert-area');
+
+    if (!datasetId || !dateCol || !targetCol) {
+      alertArea.innerHTML = '<div class="alert alert-error">Please select dataset, date column, and target column.</div>';
+      return;
+    }
+
+    alertArea.innerHTML = '';
+    trainBtn.disabled = true;
+    trainBtn.innerHTML = '<span class="spinner"></span> Starting...';
+
+    const body = {
+      dataset_id: datasetId,
+      date_column: dateCol,
+      target_column: targetCol,
+      model_name: document.getElementById('model-name').value || `LSTM_${Date.now()}`,
+      sequence_length: document.getElementById('seq-len').value,
+      lstm_units: document.getElementById('lstm-units').value,
+      epochs: document.getElementById('epochs').value,
+      batch_size: document.getElementById('batch-size').value,
+    };
+
+    try {
+      const data = await api('/train/', 'POST', body);
+      if (data.error) {
+        alertArea.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+        trainBtn.disabled = false;
+        trainBtn.textContent = 'Start Training';
+        return;
+      }
+
+      // Show status panel
+      const statusCard = document.getElementById('status-card');
+      statusCard.style.display = 'block';
+      document.getElementById('training-progress').style.display = 'block';
+      document.getElementById('status-badge').className = 'badge badge-training';
+      document.getElementById('status-badge').textContent = 'training';
+
+      // Poll status
+      const modelId = data.model_id;
+      const interval = setInterval(async () => {
+        const status = await api(`/model/${modelId}/status/`);
+
+        if (status.status === 'completed') {
+          clearInterval(interval);
+          document.getElementById('training-progress').style.display = 'none';
+          document.getElementById('training-complete').style.display = 'block';
+          document.getElementById('status-badge').className = 'badge badge-completed';
+          document.getElementById('status-badge').textContent = 'completed';
+
+          document.getElementById('m-rmse').textContent = status.rmse ? status.rmse.toFixed(4) : '—';
+          document.getElementById('m-mae').textContent = status.mae ? status.mae.toFixed(4) : '—';
+          document.getElementById('m-mape').textContent = status.mape ? status.mape.toFixed(2) + '%' : '—';
+          document.getElementById('m-train-loss').textContent = status.train_loss ? status.train_loss.toFixed(6) : '—';
+          document.getElementById('m-val-loss').textContent = status.val_loss ? status.val_loss.toFixed(6) : '—';
+
+          trainBtn.disabled = false;
+          trainBtn.textContent = 'Train Another Model';
+
+        } else if (status.status === 'failed') {
+          clearInterval(interval);
+          document.getElementById('training-progress').style.display = 'none';
+          document.getElementById('training-failed').style.display = 'block';
+          document.getElementById('status-badge').className = 'badge badge-failed';
+          document.getElementById('status-badge').textContent = 'failed';
+          document.getElementById('error-msg').textContent = status.error || 'Training failed.';
+          trainBtn.disabled = false;
+          trainBtn.textContent = 'Retry Training';
+        }
+      }, 3000);
+
+    } catch(e) {
+      alertArea.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      trainBtn.disabled = false;
+      trainBtn.textContent = 'Start Training';
+    }
+  });
+}
+</script>
+{% endblock %}

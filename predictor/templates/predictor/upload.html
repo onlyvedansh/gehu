@@ -1,0 +1,209 @@
+{% extends 'predictor/base.html' %}
+{% block title %}Upload Dataset{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Upload Dataset</h1>
+  <p class="page-subtitle">Upload a historical CSV file to train the model</p>
+</div>
+
+<div class="grid-2">
+  <!-- UPLOAD FORM -->
+  <div>
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header"><span class="card-title">New Dataset</span></div>
+      <div class="card-body">
+        <div id="alert-area"></div>
+        <div class="form-group">
+          <label class="form-label">Dataset Name</label>
+          <input type="text" id="dataset-name" class="form-input" placeholder="e.g. AAPL_2020_2024" value="">
+        </div>
+        <div class="form-group">
+          <label class="form-label">CSV File</label>
+          <div class="upload-zone" id="upload-zone">
+            <input type="file" id="csv-file" accept=".csv">
+            <div class="upload-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="upload-title" id="upload-label">Drop CSV file or click to browse</div>
+            <div class="upload-sub">Supports .csv files · Max 50MB</div>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="upload-btn" style="width:100%" disabled>
+          <span id="upload-btn-text">Upload Dataset</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- COLUMNS PREVIEW -->
+    <div class="card" id="columns-card" style="display:none;">
+      <div class="card-header"><span class="card-title">Dataset Preview</span></div>
+      <div class="card-body">
+        <div class="metrics-row" style="margin-bottom:16px;">
+          <div class="metric-cell">
+            <div class="metric-val" id="preview-rows">—</div>
+            <div class="metric-label">Rows</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-val" id="preview-cols">—</div>
+            <div class="metric-label">Columns</div>
+          </div>
+        </div>
+        <div class="form-label" style="margin-bottom:8px;">Detected Columns</div>
+        <div id="columns-list" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+          <a id="go-train-link" href="{% url 'train' %}" class="btn btn-primary" style="width:100%;">
+            → Train Model on This Dataset
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FORMAT GUIDE -->
+  <div>
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header"><span class="card-title">Expected Format</span></div>
+      <div class="card-body">
+        <p style="font-size:13px;color:var(--text-2);margin-bottom:16px;">Your CSV should contain at minimum a date column and a numeric value column.</p>
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;font-family:var(--mono);font-size:12px;line-height:1.8;overflow-x:auto;">
+          <span style="color:var(--text-3);">date,close,volume,open,high,low</span><br>
+          2020-01-02,300.35,33870100,296.24,300.60,295.19<br>
+          2020-01-03,297.43,36580700,297.15,300.58,296.50<br>
+          2020-01-06,298.18,29596800,295.12,298.96,294.78<br>
+          <span style="color:var(--text-3);">...more rows</span>
+        </div>
+        <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <span style="color:var(--success);font-weight:700;font-size:13px;">✓</span>
+            <span style="font-size:13px;color:var(--text-2);">Date column in ISO format (YYYY-MM-DD)</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <span style="color:var(--success);font-weight:700;font-size:13px;">✓</span>
+            <span style="font-size:13px;color:var(--text-2);">At least 200+ rows for meaningful training</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <span style="color:var(--success);font-weight:700;font-size:13px;">✓</span>
+            <span style="font-size:13px;color:var(--text-2);">Numeric target column (price, index, etc.)</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <span style="color:var(--success);font-weight:700;font-size:13px;">✓</span>
+            <span style="font-size:13px;color:var(--text-2);">No large gaps or missing values in the series</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ALL DATASETS -->
+    <div class="card">
+      <div class="card-header"><span class="card-title">Saved Datasets</span></div>
+      {% if datasets %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Rows</th><th>Date</th><th></th></tr></thead>
+          <tbody>
+            {% for d in datasets %}
+            <tr>
+              <td style="font-family:var(--font);">{{ d.name }}</td>
+              <td>{{ d.rows }}</td>
+              <td style="color:var(--text-3);">{{ d.uploaded_at|date:"M d, Y" }}</td>
+              <td><a href="{% url 'dataset_detail' d.id %}" class="btn btn-secondary btn-sm">View</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty">
+        <div class="empty-title">No datasets yet</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const fileInput = document.getElementById('csv-file');
+const uploadBtn = document.getElementById('upload-btn');
+const uploadZone = document.getElementById('upload-zone');
+const uploadLabel = document.getElementById('upload-label');
+const alertArea = document.getElementById('alert-area');
+
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) {
+    uploadLabel.textContent = fileInput.files[0].name;
+    uploadBtn.disabled = false;
+    if (!document.getElementById('dataset-name').value) {
+      document.getElementById('dataset-name').value = fileInput.files[0].name.replace('.csv', '');
+    }
+  }
+});
+
+// Drag and drop
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('dragover');
+  const files = e.dataTransfer.files;
+  if (files[0]) {
+    fileInput.files = files;
+    uploadLabel.textContent = files[0].name;
+    uploadBtn.disabled = false;
+    if (!document.getElementById('dataset-name').value) {
+      document.getElementById('dataset-name').value = files[0].name.replace('.csv', '');
+    }
+  }
+});
+
+uploadBtn.addEventListener('click', async () => {
+  const file = fileInput.files[0];
+  const name = document.getElementById('dataset-name').value || file.name;
+  if (!file) return;
+
+  uploadBtn.disabled = true;
+  document.getElementById('upload-btn-text').innerHTML = '<span class="spinner"></span> Uploading...';
+  alertArea.innerHTML = '';
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('name', name);
+
+  try {
+    const r = await fetch('/upload/', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': window.CSRF },
+      body: formData
+    });
+    const data = await r.json();
+
+    if (data.error) {
+      alertArea.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+    } else {
+      // Show columns
+      document.getElementById('columns-card').style.display = 'block';
+      document.getElementById('preview-rows').textContent = data.rows.toLocaleString();
+      document.getElementById('preview-cols').textContent = data.columns.length;
+
+      const colList = document.getElementById('columns-list');
+      colList.innerHTML = '';
+      data.columns.forEach(c => {
+        const tag = document.createElement('span');
+        tag.style.cssText = 'background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:3px 8px;font-size:12px;font-family:var(--mono);color:var(--text-2)';
+        tag.textContent = c;
+        colList.appendChild(tag);
+      });
+
+      alertArea.innerHTML = `<div class="alert alert-success">Dataset uploaded successfully with ${data.rows.toLocaleString()} rows.</div>`;
+    }
+  } catch(e) {
+    alertArea.innerHTML = `<div class="alert alert-error">Upload failed: ${e.message}</div>`;
+  } finally {
+    uploadBtn.disabled = false;
+    document.getElementById('upload-btn-text').textContent = 'Upload Dataset';
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,108 @@
+{% extends 'predictor/base.html' %}
+{% block title %}Dashboard — LSTM Predictor{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Dashboard</h1>
+  <p class="page-subtitle">LSTM-powered market forecasting</p>
+</div>
+
+<!-- QUICK ACTIONS -->
+<div class="grid-3" style="margin-bottom:24px;">
+  <a href="{% url 'upload' %}" class="card" style="padding:24px;text-decoration:none;display:block;transition:box-shadow 0.15s;" onmouseover="this.style.boxShadow='var(--shadow-md)'" onmouseout="this.style.boxShadow='var(--shadow)'">
+    <div style="width:36px;height:36px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:12px;font-size:16px;">📁</div>
+    <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Upload Dataset</div>
+    <div style="font-size:12px;color:var(--text-3);">Upload historical CSV data</div>
+  </a>
+  <a href="{% url 'train' %}" class="card" style="padding:24px;text-decoration:none;display:block;transition:box-shadow 0.15s;" onmouseover="this.style.boxShadow='var(--shadow-md)'" onmouseout="this.style.boxShadow='var(--shadow)'">
+    <div style="width:36px;height:36px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:12px;font-size:16px;">⚙️</div>
+    <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Train Model</div>
+    <div style="font-size:12px;color:var(--text-3);">Configure and train LSTM</div>
+  </a>
+  <a href="{% url 'predict' %}" class="card" style="padding:24px;text-decoration:none;display:block;transition:box-shadow 0.15s;" onmouseover="this.style.boxShadow='var(--shadow-md)'" onmouseout="this.style.boxShadow='var(--shadow)'">
+    <div style="width:36px;height:36px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:12px;font-size:16px;">📈</div>
+    <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Run Prediction</div>
+    <div style="font-size:12px;color:var(--text-3);">Forecast future values</div>
+  </a>
+</div>
+
+<!-- WORKFLOW DIAGRAM -->
+<div class="card" style="margin-bottom:24px;">
+  <div class="card-header"><span class="card-title">How It Works</span></div>
+  <div class="card-body">
+    <div style="display:flex;align-items:center;gap:0;">
+      {% for step in "Upload CSV,Select Columns,Train LSTM,Predict Future"|split:"," %}
+      {% if not forloop.first %}
+      <div style="flex:0;padding:0 8px;color:var(--border-strong);font-size:18px;">→</div>
+      {% endif %}
+      <div style="flex:1;text-align:center;padding:16px 8px;">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-2);margin-bottom:4px;">Step {{ forloop.counter }}</div>
+        <div style="font-size:13px;font-weight:500;">{{ step }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <!-- RECENT MODELS -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Recent Models</span>
+      <a href="{% url 'train' %}" class="btn btn-secondary btn-sm">+ New</a>
+    </div>
+    {% if models %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Status</th><th>RMSE</th></tr></thead>
+        <tbody>
+          {% for m in models %}
+          <tr>
+            <td style="font-family:var(--font);">{{ m.name }}</td>
+            <td><span class="badge badge-{{ m.status }}">{{ m.status }}</span></td>
+            <td>{% if m.rmse %}{{ m.rmse|floatformat:4 }}{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      <div class="empty-icon">⚙️</div>
+      <div class="empty-title">No models trained yet</div>
+      <div class="empty-sub">Upload a dataset and train your first model</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- RECENT DATASETS -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Recent Datasets</span>
+      <a href="{% url 'upload' %}" class="btn btn-secondary btn-sm">+ Upload</a>
+    </div>
+    {% if datasets %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Rows</th><th>Uploaded</th></tr></thead>
+        <tbody>
+          {% for d in datasets %}
+          <tr>
+            <td><a href="{% url 'dataset_detail' d.id %}" style="text-decoration:none;color:var(--text);font-family:var(--font);">{{ d.name }}</a></td>
+            <td>{{ d.rows }}</td>
+            <td style="color:var(--text-3);">{{ d.uploaded_at|date:"M d" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      <div class="empty-icon">📁</div>
+      <div class="empty-title">No datasets uploaded</div>
+      <div class="empty-sub">Start by uploading a CSV file</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

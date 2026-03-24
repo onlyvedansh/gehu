@@ -1,0 +1,314 @@
+{% extends 'predictor/base.html' %}
+{% block title %}Predict{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Run Prediction</h1>
+  <p class="page-subtitle">Generate future market forecasts using trained LSTM models</p>
+</div>
+
+{% if not models %}
+<div class="card">
+  <div class="empty">
+    <div class="empty-icon">⚙️</div>
+    <div class="empty-title">No trained models available</div>
+    <div class="empty-sub">Train a model first before making predictions</div>
+    <a href="{% url 'train' %}" class="btn btn-primary" style="margin-top:16px;">Train Model</a>
+  </div>
+</div>
+{% else %}
+
+<div class="grid-2" style="margin-bottom:24px;">
+  <!-- CONFIG -->
+  <div class="card">
+    <div class="card-header"><span class="card-title">Prediction Settings</span></div>
+    <div class="card-body">
+      <div id="alert-area"></div>
+      <div class="form-group">
+        <label class="form-label">Select Model</label>
+        <select class="form-select" id="model-select">
+          <option value="">Choose a trained model...</option>
+          {% for m in models %}
+          <option value="{{ m.id }}">{{ m.name }} — RMSE: {% if m.rmse %}{{ m.rmse|floatformat:4 }}{% else %}N/A{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Forecast Horizon</label>
+        <div class="range-group">
+          <input type="range" id="pred-days" min="7" max="90" value="30" step="1">
+          <span class="range-val" id="pred-days-val">30 days</span>
+        </div>
+        <div class="form-hint">Number of future trading days to predict</div>
+      </div>
+      <button class="btn btn-primary" id="predict-btn" style="width:100%">Generate Forecast</button>
+    </div>
+  </div>
+
+  <!-- PREDICTION SUMMARY -->
+  <div class="card" id="summary-card" style="display:none;">
+    <div class="card-header"><span class="card-title">Forecast Summary</span></div>
+    <div class="card-body">
+      <div class="metrics-row" style="margin-bottom:16px;">
+        <div class="metric-cell">
+          <div class="metric-val" id="s-last">—</div>
+          <div class="metric-label">Last Known</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="s-pred">—</div>
+          <div class="metric-label">Day +<span id="s-days">30</span></div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="s-change" style="color:var(--text);">—</div>
+          <div class="metric-label">Change %</div>
+        </div>
+      </div>
+      <div class="metrics-row">
+        <div class="metric-cell">
+          <div class="metric-val" id="s-min">—</div>
+          <div class="metric-label">Forecast Min</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="s-max">—</div>
+          <div class="metric-label">Forecast Max</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CHART -->
+<div class="card" id="chart-card" style="display:none;margin-bottom:24px;">
+  <div class="card-header">
+    <span class="card-title">Forecast Chart</span>
+    <div style="display:flex;gap:16px;align-items:center;font-size:11px;color:var(--text-3);">
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="display:inline-block;width:20px;height:2px;background:#1a1a18;"></span> Historical
+      </span>
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="display:inline-block;width:20px;height:2px;background:#9b9b97;border-top:2px dashed #9b9b97;"></span> Predicted
+      </span>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="chart-wrap">
+      <canvas id="forecast-chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- DATA TABLE -->
+<div class="card" id="table-card" style="display:none;">
+  <div class="card-header">
+    <span class="card-title">Predicted Values</span>
+    <button onclick="downloadCSV()" class="btn btn-secondary btn-sm">↓ Export CSV</button>
+  </div>
+  <div class="table-wrap">
+    <table id="pred-table">
+      <thead>
+        <tr><th>Date</th><th>Predicted Value</th><th>Change from Last</th><th>% Change</th></tr>
+      </thead>
+      <tbody id="pred-tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const predDays = document.getElementById('pred-days');
+const predDaysVal = document.getElementById('pred-days-val');
+if (predDays) predDays.addEventListener('input', () => {
+  predDaysVal.textContent = predDays.value + ' days';
+});
+
+let chartInstance = null;
+let predictionData = null;
+
+const predictBtn = document.getElementById('predict-btn');
+if (predictBtn) {
+  predictBtn.addEventListener('click', async () => {
+    const modelId = document.getElementById('model-select').value;
+    const alertArea = document.getElementById('alert-area');
+    if (!modelId) {
+      alertArea.innerHTML = '<div class="alert alert-error">Please select a model.</div>';
+      return;
+    }
+
+    alertArea.innerHTML = '';
+    predictBtn.disabled = true;
+    predictBtn.innerHTML = '<span class="spinner"></span> Generating forecast...';
+
+    try {
+      const data = await api('/predict/', 'POST', {
+        model_id: modelId,
+        prediction_days: document.getElementById('pred-days').value
+      });
+
+      if (data.error) {
+        alertArea.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+        return;
+      }
+
+      predictionData = data;
+      renderChart(data);
+      renderSummary(data);
+      renderTable(data);
+
+      document.getElementById('chart-card').style.display = 'block';
+      document.getElementById('summary-card').style.display = 'block';
+      document.getElementById('table-card').style.display = 'block';
+
+    } catch(e) {
+      alertArea.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+    } finally {
+      predictBtn.disabled = false;
+      predictBtn.textContent = 'Generate Forecast';
+    }
+  });
+}
+
+function renderChart(data) {
+  const ctx = document.getElementById('forecast-chart').getContext('2d');
+  if (chartInstance) chartInstance.destroy();
+
+  const histDates = data.historical_dates;
+  const futureDates = data.future_dates;
+  const hist = data.historical;
+  const future = data.future;
+
+  // Last historical value bridges to prediction
+  const bridgeDate = histDates[histDates.length - 1];
+  const bridgeVal = hist[hist.length - 1];
+
+  const allLabels = [...histDates, ...futureDates];
+
+  const histDataset = hist.map((v, i) => ({ x: histDates[i], y: v }));
+  // Bridge: last hist point as first prediction point
+  const futureDataset = [{ x: bridgeDate, y: bridgeVal },
+    ...future.map((v, i) => ({ x: futureDates[i], y: v }))];
+
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      datasets: [
+        {
+          label: 'Historical',
+          data: histDataset,
+          borderColor: '#1a1a18',
+          backgroundColor: 'rgba(26,26,24,0.04)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false,
+          tension: 0.3,
+          parsing: false,
+        },
+        {
+          label: 'Predicted',
+          data: futureDataset,
+          borderColor: '#9b9b97',
+          borderWidth: 1.5,
+          borderDash: [4, 3],
+          pointRadius: 0,
+          fill: false,
+          tension: 0.3,
+          parsing: false,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          type: 'category',
+          grid: { color: 'rgba(0,0,0,0.04)' },
+          ticks: {
+            font: { family: 'DM Mono', size: 10 },
+            color: '#9b9b97',
+            maxTicksLimit: 12,
+            maxRotation: 0,
+          }
+        },
+        y: {
+          grid: { color: 'rgba(0,0,0,0.04)' },
+          ticks: {
+            font: { family: 'DM Mono', size: 10 },
+            color: '#9b9b97',
+          }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#fff',
+          borderColor: '#e2e2e0',
+          borderWidth: 1,
+          titleColor: '#1a1a18',
+          bodyColor: '#6b6b68',
+          titleFont: { family: 'DM Sans', size: 12 },
+          bodyFont: { family: 'DM Mono', size: 12 },
+          padding: 10,
+          callbacks: {
+            label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(4)}`
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderSummary(data) {
+  const lastHist = data.historical[data.historical.length - 1];
+  const lastPred = data.future[data.future.length - 1];
+  const change = lastPred - lastHist;
+  const pct = (change / lastHist) * 100;
+
+  document.getElementById('s-last').textContent = lastHist.toFixed(2);
+  document.getElementById('s-pred').textContent = lastPred.toFixed(2);
+  document.getElementById('s-days').textContent = data.future.length;
+  document.getElementById('s-change').textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+  document.getElementById('s-change').style.color = pct >= 0 ? 'var(--success)' : 'var(--error)';
+  document.getElementById('s-min').textContent = Math.min(...data.future).toFixed(2);
+  document.getElementById('s-max').textContent = Math.max(...data.future).toFixed(2);
+}
+
+function renderTable(data) {
+  const tbody = document.getElementById('pred-tbody');
+  tbody.innerHTML = '';
+  const lastHist = data.historical[data.historical.length - 1];
+
+  data.future.forEach((val, i) => {
+    const chg = val - lastHist;
+    const pct = (chg / lastHist) * 100;
+    const color = chg >= 0 ? 'var(--success)' : 'var(--error)';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${data.future_dates[i]}</td>
+      <td>${val.toFixed(4)}</td>
+      <td style="color:${color}">${chg >= 0 ? '+' : ''}${chg.toFixed(4)}</td>
+      <td style="color:${color}">${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function downloadCSV() {
+  if (!predictionData) return;
+  const lastHist = predictionData.historical[predictionData.historical.length - 1];
+  let csv = 'Date,Predicted Value,Change,% Change\n';
+  predictionData.future.forEach((val, i) => {
+    const chg = val - lastHist;
+    const pct = (chg / lastHist) * 100;
+    csv += `${predictionData.future_dates[i]},${val.toFixed(4)},${chg.toFixed(4)},${pct.toFixed(2)}\n`;
+  });
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download = `forecast_${Date.now()}.csv`;
+  a.click();
+}
+</script>
+{% endblock %}
